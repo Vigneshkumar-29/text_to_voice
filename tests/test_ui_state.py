@@ -145,6 +145,7 @@ def _make_fake_st(
         set_page_config=MagicMock(),
         title=MagicMock(),
         caption=MagicMock(),
+        empty=lambda: SimpleNamespace(caption=MagicMock()),
         header=MagicMock(),
         subheader=MagicMock(),
         divider=MagicMock(),
@@ -225,6 +226,7 @@ def test_ai_mode_prepares_script_before_rendering_editable_widget(
     monkeypatch.setattr(components, "TextToVoiceAgent", FakeAgent)
 
     settings = components.SidebarSettings(
+        tts_backend="local",
         hf_token_override=None,
         voice="af_heart",
         speed=1.0,

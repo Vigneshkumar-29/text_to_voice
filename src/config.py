@@ -10,10 +10,16 @@ from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
+DEFAULT_TTS_BACKEND: Final[str] = "local"
+DEFAULT_LOCAL_MODEL_PATH: Final[str] = "models/kokoro-v1.0.onnx"
+DEFAULT_LOCAL_VOICES_PATH: Final[str] = "models/voices-v1.0.bin"
+
 DEFAULT_HF_MODEL_ID: Final[str] = "hexgrad/Kokoro-82M"
 DEFAULT_HF_PROVIDER: Final[str] = "fal-ai"
 DEFAULT_HF_TIMEOUT_SECONDS: Final[float] = 60.0
 DEFAULT_HF_MAX_RETRIES: Final[int] = 2
+
+VALID_TTS_BACKENDS: Final[frozenset[str]] = frozenset({"local", "huggingface"})
 
 DEFAULT_OLLAMA_BASE_URL: Final[str] = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL: Final[str] = "llama3.1:latest"
@@ -72,9 +78,16 @@ def _normalize_http_url(name: str, raw_url: str) -> str:
     return cleaned
 
 
+PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
+
+
 @dataclass(frozen=True)
 class AppConfig:
     """Immutable runtime configuration for TTS, local Ollama LLM, and UI."""
+
+    tts_backend: str = DEFAULT_TTS_BACKEND
+    local_model_path: str = DEFAULT_LOCAL_MODEL_PATH
+    local_voices_path: str = DEFAULT_LOCAL_VOICES_PATH
 
     hf_token: str = ""
     hf_model_id: str = DEFAULT_HF_MODEL_ID
@@ -90,6 +103,9 @@ class AppConfig:
     app_title: str = DEFAULT_APP_TITLE
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "tts_backend", self.tts_backend.strip().lower())
+        object.__setattr__(self, "local_model_path", self.local_model_path.strip())
+        object.__setattr__(self, "local_voices_path", self.local_voices_path.strip())
         object.__setattr__(self, "hf_token", self.hf_token.strip())
         object.__setattr__(self, "hf_model_id", self.hf_model_id.strip())
         object.__setattr__(self, "hf_provider", self.hf_provider.strip())
@@ -101,6 +117,14 @@ class AppConfig:
             _normalize_http_url("OLLAMA_BASE_URL", self.ollama_base_url),
         )
 
+        if self.tts_backend not in VALID_TTS_BACKENDS:
+            raise ValueError(
+                f"tts_backend must be one of {sorted(VALID_TTS_BACKENDS)}, got {self.tts_backend!r}."
+            )
+        if not self.local_model_path:
+            raise ValueError("local_model_path must not be empty.")
+        if not self.local_voices_path:
+            raise ValueError("local_voices_path must not be empty.")
         if not self.hf_model_id:
             raise ValueError("hf_model_id must not be empty.")
         if not self.hf_provider:
@@ -115,6 +139,26 @@ class AppConfig:
             raise ValueError("ollama_timeout_seconds must be > 0.")
         if self.max_chunk_chars <= 0:
             raise ValueError("max_chunk_chars must be > 0.")
+
+    @property
+    def resolved_local_model_path(self) -> Path:
+        """Return absolute path to the local Kokoro ONNX model file."""
+        path = Path(self.local_model_path)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def resolved_local_voices_path(self) -> Path:
+        """Return absolute path to the local Kokoro voices binary file."""
+        path = Path(self.local_voices_path)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def has_local_model_files(self) -> bool:
+        """Return True when both local Kokoro model and voices files exist on disk."""
+        return (
+            self.resolved_local_model_path.is_file()
+            and self.resolved_local_voices_path.is_file()
+        )
 
     @property
     def has_hf_token(self) -> bool:
@@ -175,6 +219,9 @@ def load_config(
     )
 
     return AppConfig(
+        tts_backend=_get_env_str("TTS_BACKEND", DEFAULT_TTS_BACKEND),
+        local_model_path=_get_env_str("LOCAL_MODEL_PATH", DEFAULT_LOCAL_MODEL_PATH),
+        local_voices_path=_get_env_str("LOCAL_VOICES_PATH", DEFAULT_LOCAL_VOICES_PATH),
         hf_token=raw_token.strip(),
         hf_model_id=_get_env_str("HF_MODEL_ID", DEFAULT_HF_MODEL_ID),
         hf_provider=_get_env_str("HF_PROVIDER", DEFAULT_HF_PROVIDER),

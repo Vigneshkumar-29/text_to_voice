@@ -13,6 +13,7 @@ from src.agent.prompts import (
 )
 from src.config import AppConfig
 from src.services.llm_client import OllamaLLMClient
+from src.services.local_tts_client import LocalKokoroTTSClient, build_tts_client
 from src.services.tts_client import KokoroTTSClient
 from src.utils.audio_utils import merge_audio_chunks
 from src.utils.text_chunker import chunk_text
@@ -61,11 +62,11 @@ class TextToVoiceAgent:
         self,
         config: AppConfig,
         *,
-        tts_client: KokoroTTSClient | None = None,
+        tts_client: KokoroTTSClient | LocalKokoroTTSClient | None = None,
         llm_client: OllamaLLMClient | None = None,
     ) -> None:
         self._config = config
-        self._tts = tts_client or KokoroTTSClient(config)
+        self._tts = tts_client or build_tts_client(config)
         self._llm = llm_client or OllamaLLMClient(config)
 
     def prepare_script(

@@ -23,6 +23,7 @@ env/
 *.flac
 output/
 tmp/
+models/
 
 # OS / Editor
 .DS_Store

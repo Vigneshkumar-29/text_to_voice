@@ -9,9 +9,12 @@ import pytest
 from src.config import (
     DEFAULT_HF_MODEL_ID,
     DEFAULT_HF_PROVIDER,
+    DEFAULT_LOCAL_MODEL_PATH,
+    DEFAULT_LOCAL_VOICES_PATH,
     DEFAULT_MAX_CHUNK_CHARS,
     DEFAULT_OLLAMA_BASE_URL,
     DEFAULT_OLLAMA_MODEL,
+    DEFAULT_TTS_BACKEND,
     AppConfig,
     load_config,
 )
@@ -19,6 +22,9 @@ from src.config import (
 
 def test_load_config_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for key in (
+        "TTS_BACKEND",
+        "LOCAL_MODEL_PATH",
+        "LOCAL_VOICES_PATH",
         "HF_TOKEN",
         "HF_MODEL_ID",
         "HF_PROVIDER",
@@ -37,6 +43,9 @@ def test_load_config_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
     cfg = load_config(env_path=empty_env)
 
+    assert cfg.tts_backend == DEFAULT_TTS_BACKEND
+    assert cfg.local_model_path == DEFAULT_LOCAL_MODEL_PATH
+    assert cfg.local_voices_path == DEFAULT_LOCAL_VOICES_PATH
     assert cfg.hf_token == ""
     assert cfg.has_hf_token is False
     assert cfg.masked_hf_token == "<not set>"
@@ -98,3 +107,6 @@ def test_app_config_with_overrides_validates() -> None:
 
     with pytest.raises(ValueError, match="max_chunk_chars"):
         cfg.with_overrides(max_chunk_chars=0)
+
+    with pytest.raises(ValueError, match="tts_backend"):
+        cfg.with_overrides(tts_backend="unknown")

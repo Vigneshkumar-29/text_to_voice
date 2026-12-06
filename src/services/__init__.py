@@ -7,6 +7,7 @@ from src.services.llm_client import (
     OllamaHealthStatus,
     OllamaLLMClient,
 )
+from src.services.local_tts_client import LocalKokoroTTSClient, build_tts_client
 from src.services.tts_client import (
     KOKORO_VOICES,
     KokoroTTSClient,
@@ -22,6 +23,8 @@ from src.services.tts_client import (
 __all__ = [
     "KOKORO_VOICES",
     "KokoroTTSClient",
+    "LocalKokoroTTSClient",
+    "build_tts_client",
     "TTSResult",
     "TTSServiceError",
     "TTSConfigurationError",

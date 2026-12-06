@@ -44,6 +44,7 @@ from src.utils.text_chunker import chunk_text
 class SidebarSettings:
     """User-selected controls from the Streamlit sidebar."""
 
+    tts_backend: str
     hf_token_override: str | None
     voice: str
     speed: float
@@ -72,23 +73,47 @@ def _get_ollama_health(config: AppConfig, *, force_refresh: bool = False) -> Oll
 
 
 def render_sidebar(base_config: AppConfig) -> SidebarSettings:
-    """Render sidebar settings for HF API credentials, Kokoro voice, and Ollama."""
+    """Render sidebar settings for TTS engine, Kokoro voice, and Ollama."""
     with st.sidebar:
         st.header("Configuration")
 
-        st.subheader("Hugging Face API")
-        if base_config.has_hf_token:
-            st.success(f"Env token loaded ({base_config.masked_hf_token})")
-        else:
-            st.warning("HF_TOKEN not found in .env / environment.")
+        st.subheader("TTS Engine")
+        backend_options = ["local", "huggingface"]
+        default_backend_idx = 0 if base_config.tts_backend == "local" else 1
+        selected_backend = st.radio(
+            "Backend",
+            options=backend_options,
+            format_func=lambda b: (
+                "Local Kokoro (Free & Offline)"
+                if b == "local"
+                else "Hugging Face API (Remote)"
+            ),
+            index=default_backend_idx,
+        )
 
-        session_token = st.text_input(
-            "Session HF Token (optional override)",
-            type="password",
-            placeholder="hf_...",
-            help="Stored only in this browser session. Leaves .env untouched.",
-        ).strip()
-        hf_token_override = session_token if session_token else None
+        hf_token_override: str | None = None
+        if selected_backend == "local":
+            if base_config.has_local_model_files:
+                st.success(
+                    f"Local model ready ({base_config.resolved_local_model_path.parent})"
+                )
+            else:
+                st.error(
+                    f"Model files missing in {base_config.resolved_local_model_path.parent}"
+                )
+        else:
+            if base_config.has_hf_token:
+                st.success(f"Env token loaded ({base_config.masked_hf_token})")
+            else:
+                st.warning("HF_TOKEN not found in .env / environment.")
+
+            session_token = st.text_input(
+                "Session HF Token (optional override)",
+                type="password",
+                placeholder="hf_...",
+                help="Stored only in this browser session. Leaves .env untouched.",
+            ).strip()
+            hf_token_override = session_token if session_token else None
 
         st.divider()
         st.subheader("Kokoro-82M Voice")
@@ -158,6 +183,7 @@ def render_sidebar(base_config: AppConfig) -> SidebarSettings:
             )
 
     return SidebarSettings(
+        tts_backend=selected_backend,
         hf_token_override=hf_token_override,
         voice=selected_voice,
         speed=speed,
@@ -196,20 +222,31 @@ def _synthesize_with_cache(
     spoken_text: str,
     settings: SidebarSettings,
 ) -> tuple[SynthesisOutput | None, bool]:
-    """Return `(output, from_cache)` by checking session cache before calling HF API."""
+    """Return `(output, from_cache)` by checking session cache before synthesizing."""
+    active_model = (
+        config.resolved_local_model_path.name
+        if config.tts_backend == "local"
+        else config.hf_model_id
+    )
+    active_provider = "local-onnx" if config.tts_backend == "local" else config.hf_provider
     cache_key = make_cache_key(
         spoken_text=spoken_text,
         voice=settings.voice,
         speed=settings.speed,
         pause_ms=settings.pause_ms,
-        model_id=config.hf_model_id,
-        provider=config.hf_provider,
+        model_id=active_model,
+        provider=active_provider,
     )
     cached = get_cached_synthesis(st.session_state, cache_key)
     if cached is not None:
         return cached, True
 
-    progress_bar = st.progress(0.0, text="Contacting Hugging Face Kokoro-82M API...")
+    initial_status = (
+        "Running local Kokoro ONNX model..."
+        if config.tts_backend == "local"
+        else "Contacting Hugging Face Kokoro-82M API..."
+    )
+    progress_bar = st.progress(0.0, text=initial_status)
 
     def _on_progress(current: int, total: int) -> None:
         progress_bar.progress(

@@ -22,17 +22,26 @@ def main() -> None:
     init_session_state(st.session_state)
 
     st.title(base_config.app_title)
-    st.caption(
-        f"Remote TTS via Hugging Face `{base_config.hf_model_id}` ({base_config.hf_provider}) "
-        "| Optional local AI prep via Ollama"
-    )
+    caption_placeholder = st.empty()
 
     settings = render_sidebar(base_config)
 
     active_config = base_config.with_overrides(
+        tts_backend=settings.tts_backend,
         hf_token=settings.hf_token_override or base_config.hf_token,
         ollama_model=settings.ollama_model,
     )
+
+    if active_config.tts_backend == "local":
+        caption_placeholder.caption(
+            f"Local Kokoro ONNX (`{active_config.local_model_path}`) — Offline & Free "
+            "| Optional local AI prep via Ollama"
+        )
+    else:
+        caption_placeholder.caption(
+            f"Remote TTS via Hugging Face `{active_config.hf_model_id}` ({active_config.hf_provider}) "
+            "| Optional local AI prep via Ollama"
+        )
 
     render_main_workspace(active_config, settings)
 
