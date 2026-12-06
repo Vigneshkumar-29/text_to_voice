@@ -129,6 +129,7 @@ def _make_fake_st(
         return [
             SimpleNamespace(
                 button=_button,
+                form_submit_button=_button,
                 metric=lambda *a, **kw: None,
                 subheader=lambda *a, **kw: None,
             )
@@ -142,6 +143,8 @@ def _make_fake_st(
         instantiated_keys=instantiated_keys,
         errors=errors,
         sidebar=nullcontext(),
+        form=lambda *a, **kw: nullcontext(),
+        form_submit_button=_button,
         set_page_config=MagicMock(),
         title=MagicMock(),
         caption=MagicMock(),
@@ -200,7 +203,7 @@ def test_ai_mode_prepares_script_before_rendering_editable_widget(
 ) -> None:
     fake_st = _make_fake_st(
         raw_text="Explain Kokoro briefly.",
-        button_clicks={"2. Generate Voice (Kokoro-82M)": True},
+        button_clicks={"Prepare & Generate Voice": True},
     )
     monkeypatch.setattr(components, "st", fake_st)
 

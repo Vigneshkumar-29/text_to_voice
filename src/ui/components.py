@@ -338,6 +338,23 @@ def _render_history_section() -> None:
             )
 
 
+def _synthesize_and_record(
+    agent: TextToVoiceAgent,
+    config: AppConfig,
+    target_text: str,
+    settings: SidebarSettings,
+) -> None:
+    """Synthesize `target_text` (or serve from cache) and append to session history."""
+    output, from_cache = _synthesize_with_cache(agent, config, target_text, settings)
+    if output is not None:
+        st.session_state[LATEST_OUTPUT_KEY] = (output, from_cache)
+        append_history(
+            st.session_state,
+            mode_label=MODE_LABELS[settings.mode],
+            output=output,
+        )
+
+
 def render_main_workspace(config: AppConfig, settings: SidebarSettings) -> None:
     """Render the main Text-to-Voice editor, AI script preview, player, and history."""
     agent = TextToVoiceAgent(config)
@@ -354,12 +371,35 @@ def render_main_workspace(config: AppConfig, settings: SidebarSettings) -> None:
         else "The answer to the universe is 42."
     )
 
-    raw_text = st.text_area(
-        input_label,
-        height=160,
-        placeholder=placeholder,
-        key="raw_input_text",
-    )
+    prepare_clicked = False
+    quick_synth_clicked = False
+    direct_synth_clicked = False
+
+    # Use st.form so Streamlit does not require or display "Press Ctrl+Enter to apply".
+    with st.form("tts_input_form", clear_on_submit=False):
+        raw_text = st.text_area(
+            input_label,
+            height=160,
+            placeholder=placeholder,
+            key="raw_input_text",
+        )
+        if is_ai_mode:
+            btn_col1, btn_col2 = st.columns(2)
+            prepare_clicked = btn_col1.form_submit_button(
+                "1. Prepare Script with Llama 3.1",
+                use_container_width=True,
+            )
+            quick_synth_clicked = btn_col2.form_submit_button(
+                "Prepare & Generate Voice",
+                type="primary",
+                use_container_width=True,
+            )
+        else:
+            direct_synth_clicked = st.form_submit_button(
+                "Generate Voice (Kokoro-82M)",
+                type="primary",
+                use_container_width=True,
+            )
 
     if raw_text.strip():
         preview_chunks = chunk_text(raw_text, max_chars=config.max_chunk_chars)
@@ -368,49 +408,40 @@ def render_main_workspace(config: AppConfig, settings: SidebarSettings) -> None:
             f"Estimated TTS chunks (direct): {len(preview_chunks)}"
         )
 
+    if prepare_clicked:
+        if not raw_text.strip():
+            st.warning("Please enter some text or a prompt first.")
+        else:
+            _handle_prepare_script(agent, raw_text, settings)
+
+    if quick_synth_clicked:
+        if not raw_text.strip():
+            st.warning("Please enter some text or a prompt first.")
+        elif _handle_prepare_script(agent, raw_text, settings):
+            prepared_text = st.session_state.get(EDITABLE_SCRIPT_KEY, "").strip()
+            if prepared_text:
+                _synthesize_and_record(agent, config, prepared_text, settings)
+
+    if direct_synth_clicked:
+        if not raw_text.strip():
+            st.warning("Please enter some text first.")
+        else:
+            _synthesize_and_record(agent, config, raw_text.strip(), settings)
+
     if is_ai_mode:
-        btn_col1, btn_col2 = st.columns(2)
-        prepare_clicked = btn_col1.button(
-            "1. Prepare Script with Llama 3.1",
-            use_container_width=True,
-            disabled=not raw_text.strip(),
-        )
-        synth_clicked = btn_col2.button(
-            "2. Generate Voice (Kokoro-82M)",
-            type="primary",
-            use_container_width=True,
-            disabled=not (raw_text.strip() or st.session_state.get(EDITABLE_SCRIPT_KEY, "").strip()),
-        )
-    else:
-        prepare_clicked = False
-        synth_clicked = st.button(
-            "Generate Voice (Kokoro-82M)",
-            type="primary",
-            use_container_width=True,
-            disabled=not raw_text.strip(),
-        )
+        with st.form("tts_script_form", clear_on_submit=False):
+            editable_script = st.text_area(
+                "Spoken Script Preview (editable before TTS)",
+                height=160,
+                key=EDITABLE_SCRIPT_KEY,
+                placeholder="Click '1. Prepare Script with Llama 3.1' to generate or polish text here...",
+            )
+            synth_preview_clicked = st.form_submit_button(
+                "2. Generate Voice from Script (Kokoro-82M)",
+                type="primary",
+                use_container_width=True,
+            )
 
-    prepare_error = False
-    if prepare_clicked and raw_text.strip():
-        prepare_error = not _handle_prepare_script(agent, raw_text, settings)
-
-    if (
-        synth_clicked
-        and is_ai_mode
-        and not prepare_error
-        and not st.session_state.get(EDITABLE_SCRIPT_KEY, "").strip()
-        and raw_text.strip()
-    ):
-        prepare_error = not _handle_prepare_script(agent, raw_text, settings)
-
-    editable_script = ""
-    if is_ai_mode:
-        editable_script = st.text_area(
-            "Spoken Script Preview (editable before TTS)",
-            height=160,
-            key=EDITABLE_SCRIPT_KEY,
-            placeholder="Click 'Prepare Script with Llama 3.1' to generate or polish text here...",
-        )
         if editable_script.strip():
             script_chunks = chunk_text(editable_script, max_chars=config.max_chunk_chars)
             st.caption(
@@ -424,18 +455,11 @@ def render_main_workspace(config: AppConfig, settings: SidebarSettings) -> None:
                     "'1. Prepare Script with Llama 3.1' to regenerate."
                 )
 
-    if synth_clicked and not prepare_error:
-        target_text = editable_script.strip() if is_ai_mode else raw_text.strip()
-
-        if target_text:
-            output, from_cache = _synthesize_with_cache(agent, config, target_text, settings)
-            if output is not None:
-                st.session_state[LATEST_OUTPUT_KEY] = (output, from_cache)
-                append_history(
-                    st.session_state,
-                    mode_label=MODE_LABELS[settings.mode],
-                    output=output,
-                )
+        if synth_preview_clicked:
+            if not editable_script.strip():
+                st.warning("Prepared script is empty. Prepare a script or enter text above.")
+            else:
+                _synthesize_and_record(agent, config, editable_script.strip(), settings)
 
     latest = st.session_state.get(LATEST_OUTPUT_KEY)
     if isinstance(latest, tuple) and len(latest) == 2 and isinstance(latest[0], SynthesisOutput):
